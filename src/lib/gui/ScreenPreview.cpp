@@ -22,6 +22,8 @@
 #include <QSslSocket>
 #include <QtEndian>
 
+#include <algorithm>
+
 namespace deskflow::gui::preview {
 
 QByteArray encode(Msg type, const QByteArray &payload)
@@ -52,22 +54,24 @@ QImage composeFrame(const QImage &grab, const QSize &logicalSize, const QPoint &
   if (grab.isNull() || logicalSize.isEmpty())
     return {};
 
-  // scale from logical size so the cursor maps correctly on HiDPI grabs
-  const auto target = logicalSize.scaled(kFrameSize, Qt::KeepAspectRatio);
-  const qreal scale = qreal(target.width()) / logicalSize.width();
-  auto frame =
-      grab.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+  // keep the grab's physical pixels (HiDPI / Windows scaling), only shrink when larger than kFrameSize
+  auto frame = grab.convertToFormat(QImage::Format_RGB32);
+  if (frame.width() > kFrameSize.width() || frame.height() > kFrameSize.height())
+    frame = frame.scaled(kFrameSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+  const qreal scale = qreal(frame.width()) / logicalSize.width();
 
-  // screen grabs do not include the cursor, so draw a plain arrow where it is
+  // screen grabs do not include the cursor, so draw a plain arrow where it is, sized like the real one
   const QPointF tip = QPointF(cursorPos) * scale;
   if (!QRectF(frame.rect()).contains(tip))
     return frame;
   static const QPolygonF arrow{{0, 0}, {0, 16}, {4, 12}, {7, 18}, {9, 17}, {6, 11}, {11, 11}};
   QPainter painter(&frame);
   painter.setRenderHint(QPainter::Antialiasing);
+  painter.translate(tip);
+  painter.scale(std::max<qreal>(1, scale), std::max<qreal>(1, scale));
   painter.setPen(QPen(Qt::black, 1));
   painter.setBrush(Qt::white);
-  painter.drawPolygon(arrow.translated(tip));
+  painter.drawPolygon(arrow);
   return frame;
 }
 
@@ -438,7 +442,7 @@ void PreviewSource::sendFrame()
   QByteArray jpeg;
   QBuffer buffer(&jpeg);
   buffer.open(QIODevice::WriteOnly);
-  if (frame.save(&buffer, "JPG", 75))
+  if (frame.save(&buffer, "JPG", 90))
     m_socket->write(encode(Msg::Frame, jpeg));
 }
 

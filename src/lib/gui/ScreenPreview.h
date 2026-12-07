@@ -28,7 +28,7 @@ enum class Msg : quint8
 };
 
 inline constexpr int kMaxMessage = 8 * 1024 * 1024;
-inline constexpr QSize kFrameSize{1280, 720};
+inline constexpr QSize kFrameSize{2560, 1440};
 inline constexpr int kFrameIntervalMs = 100;
 
 QByteArray encode(Msg type, const QByteArray &payload = {});
@@ -39,7 +39,8 @@ QByteArray encode(Msg type, const QByteArray &payload = {});
 bool decode(QByteArray &buffer, QList<QPair<Msg, QByteArray>> &out);
 
 /**
- * @brief Scale a screen grab to fit kFrameSize and draw the cursor at cursorPos (logical, screen-relative).
+ * @brief Shrink a screen grab to fit kFrameSize (never upscale) and draw the cursor at cursorPos (logical,
+ * screen-relative).
  */
 QImage composeFrame(const QImage &grab, const QSize &logicalSize, const QPoint &cursorPos);
 

@@ -58,14 +58,19 @@ void ScreenPreviewTests::decodeRejectsOversize()
 
 void ScreenPreviewTests::composeFrameScalesAndDrawsCursor()
 {
-  // 2x HiDPI grab of a 1920x1080 logical screen
+  // 2x HiDPI grab of a 1920x1080 logical screen is shrunk to kFrameSize
   QImage grab(3840, 2160, QImage::Format_RGB32);
   grab.fill(Qt::black);
 
   const auto frame = composeFrame(grab, {1920, 1080}, {960, 540});
   QCOMPARE(frame.size(), kFrameSize);
   // cursor tip maps to the centre of the frame
-  QCOMPARE(QColor(frame.pixel(642, 368)), QColor(Qt::white));
+  QCOMPARE(QColor(frame.pixel(1282, 730)), QColor(Qt::white));
+
+  // Windows at 150%: 1280x720 logical, 1920x1080 physical keeps its physical pixels
+  QImage scaled(1920, 1080, QImage::Format_RGB32);
+  scaled.fill(Qt::black);
+  QCOMPARE(composeFrame(scaled, {1280, 720}, {0, 0}).size(), QSize(1920, 1080));
   QCOMPARE(QColor(frame.pixel(100, 100)), QColor(Qt::black));
 }
 
