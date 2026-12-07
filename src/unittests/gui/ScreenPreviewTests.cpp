@@ -116,6 +116,9 @@ void ScreenPreviewTests::rejectsUnknownComputer()
 
 void ScreenPreviewTests::tlsRequiresTrustedServer()
 {
+#ifdef Q_OS_WIN
+  QSKIP("trusted db lives in ProgramData on Windows, cannot isolate it in a test");
+#endif
   const auto certPath = QDir::current().absoluteFilePath(QStringLiteral("tmp/preview/tls/test.pem"));
   QFile::remove(certPath);
   Settings::setValue(Settings::Security::Certificate, certPath);
