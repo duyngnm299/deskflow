@@ -1,0 +1,5 @@
+<map id="deskflow::gui::preview::PreviewWindow" name="deskflow::gui::preview::PreviewWindow">
+<area shape="rect" id="Node000001" title="Read&#45;only window that shows the screen of one client." alt="" coords="5,78,156,117"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="44,5,117,30"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="82,44,83,78,78,77,79,48"/>
+</map>
