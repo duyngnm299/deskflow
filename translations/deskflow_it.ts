@@ -567,6 +567,10 @@ Vuoi connetterti al server?
         <translation>La tua chiave TLS attuale è più piccola della dimensione minima consentita. Verrà generata una nuova chiave a 2048 bit.</translation>
     </message>
     <message>
+        <source>Send Files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Send Files to Server</source>
         <translation type="unfinished"></translation>
     </message>
@@ -687,6 +691,18 @@ Vuoi connetterti al server?
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Drop to copy into the Downloads folder of the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop to copy into the Downloads folder of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop, then choose which computer receives the files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No computer is sharing its screen</source>
         <translation type="unfinished"></translation>
     </message>
@@ -800,11 +816,15 @@ Inoltre, verifica di poter %1 il file di configurazione del server: %2</translat
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Click to pick files, or drop files here, to copy them to the server&apos;s Downloads folder</source>
+        <source>Send &amp;Files…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Send &amp;Files…</source>
+        <source>Click to pick files, or drop files anywhere on this window, to copy them to a client&apos;s Downloads folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click to pick files, or drop files anywhere on this window, to copy them to the server&apos;s Downloads folder</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

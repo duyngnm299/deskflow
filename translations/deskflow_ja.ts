@@ -535,6 +535,10 @@ Do you want to connect to the server?
         <translation>現在のTLS鍵長が許容される長さより小さいため、新しい2048ビット長の鍵を生成します。</translation>
     </message>
     <message>
+        <source>Send Files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Send Files to Server</source>
         <translation type="unfinished"></translation>
     </message>
@@ -656,6 +660,18 @@ Do you want to connect to the server?
     </message>
     <message>
         <source>Send to %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop to copy into the Downloads folder of the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop to copy into the Downloads folder of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop, then choose which computer receives the files</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -800,11 +816,15 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Click to pick files, or drop files here, to copy them to the server&apos;s Downloads folder</source>
+        <source>Send &amp;Files…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Send &amp;Files…</source>
+        <source>Click to pick files, or drop files anywhere on this window, to copy them to a client&apos;s Downloads folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click to pick files, or drop files anywhere on this window, to copy them to the server&apos;s Downloads folder</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

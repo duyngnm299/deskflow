@@ -39,6 +39,7 @@
 #include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QFileDialog>
+#include <QLabel>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMenu>
@@ -216,11 +217,22 @@ void MainWindow::setupControls()
   ui->btnConfigureClient->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
   ui->btnViewScreen->setIcon(QIcon::fromTheme(QStringLiteral("video-display")));
   ui->btnSendFiles->setIcon(QIcon::fromTheme(QStringLiteral("document-send")));
-  // both buttons are drop targets for files
-  for (auto button : {ui->btnViewScreen, ui->btnSendFiles}) {
-    button->setAcceptDrops(true);
-    button->installEventFilter(this);
-  }
+  ui->btnSendFilesToClient->setIcon(QIcon::fromTheme(QStringLiteral("document-send")));
+
+  // the whole window is a drop target for files; the overlay tells where they will go
+  setAcceptDrops(true);
+  // text fields would swallow the drop as a path string
+  ui->cbHostname->lineEdit()->setAcceptDrops(false);
+  ui->lineEditName->setAcceptDrops(false);
+  m_dropOverlay = new QLabel(this);
+  m_dropOverlay->setAlignment(Qt::AlignCenter);
+  m_dropOverlay->setWordWrap(true);
+  m_dropOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);
+  m_dropOverlay->setStyleSheet(QStringLiteral(
+      "QLabel { background: rgba(10, 100, 220, 200); color: white; font-size: 18px; font-weight: 600;"
+      " border: 3px dashed white; border-radius: 12px; padding: 24px; }"
+  ));
+  m_dropOverlay->hide();
 
   if (Settings::value(Settings::Core::LastVersion).toString() != kVersion) {
     Settings::setValue(Settings::Core::LastVersion, kVersion);
@@ -333,6 +345,11 @@ void MainWindow::connectSlots()
     const bool sharing = !m_previewViewer->sharingClients().isEmpty();
     ui->btnViewScreen->setEnabled(sharing);
     ui->btnViewScreen->setToolTip(sharing ? QString() : tr("No computer is sharing its screen"));
+    ui->btnSendFilesToClient->setEnabled(sharing);
+  });
+  connect(ui->btnSendFilesToClient, &QPushButton::clicked, this, [this] {
+    if (const auto paths = QFileDialog::getOpenFileNames(this, tr("Send Files")); !paths.isEmpty())
+      sendFilesToClient(paths);
   });
   connect(ui->btnViewScreen, &QPushButton::clicked, this, [this] {
     // one computer: open it straight away, several: let the user pick
@@ -1142,23 +1159,6 @@ void MainWindow::changeEvent(QEvent *e)
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
-  if ((obj == ui->btnViewScreen || obj == ui->btnSendFiles) &&
-      (event->type() == QEvent::DragEnter || event->type() == QEvent::Drop)) {
-    auto drop = static_cast<QDropEvent *>(event);
-    const auto paths = preview::localFiles(drop->mimeData());
-    if (paths.isEmpty() || !static_cast<QWidget *>(obj)->isEnabled())
-      return false;
-    drop->setDropAction(Qt::CopyAction);
-    drop->accept();
-    if (event->type() == QEvent::Drop) {
-      if (obj == ui->btnSendFiles)
-        m_previewSource->sendFiles(paths);
-      else
-        sendFilesToClient(paths);
-    }
-    return true;
-  }
-
   if (obj != ui->lineEditName || event->type() != QEvent::KeyPress)
     return false;
   if (const auto keyEvent = static_cast<QKeyEvent *>(event); keyEvent->key() != Qt::Key_Escape)
@@ -1508,4 +1508,46 @@ void MainWindow::notify(const QString &message)
 {
   qInfo().noquote() << "file transfer:" << message;
   m_trayIcon->showMessage(kAppName, message);
+}
+
+QString MainWindow::dropHint() const
+{
+  if (m_coreProcess.mode() == CoreMode::Client)
+    return m_previewSource->isReady() ? tr("Drop to copy into the Downloads folder of the server") : QString();
+  const auto clients = m_previewViewer->sharingClients();
+  if (clients.size() == 1)
+    return tr("Drop to copy into the Downloads folder of %1").arg(clients.first());
+  return clients.isEmpty() ? QString() : tr("Drop, then choose which computer receives the files");
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *e)
+{
+  const auto hint = dropHint();
+  if (hint.isEmpty() || preview::localFiles(e->mimeData()).isEmpty())
+    return;
+  e->setDropAction(Qt::CopyAction);
+  e->accept();
+  m_dropOverlay->setText(hint);
+  m_dropOverlay->setGeometry(rect().adjusted(12, 12, -12, -12));
+  m_dropOverlay->raise();
+  m_dropOverlay->show();
+}
+
+void MainWindow::dragLeaveEvent(QDragLeaveEvent *)
+{
+  m_dropOverlay->hide();
+}
+
+void MainWindow::dropEvent(QDropEvent *e)
+{
+  m_dropOverlay->hide();
+  const auto paths = preview::localFiles(e->mimeData());
+  if (paths.isEmpty())
+    return;
+  e->setDropAction(Qt::CopyAction);
+  e->accept();
+  if (m_coreProcess.mode() == CoreMode::Client)
+    m_previewSource->sendFiles(paths);
+  else
+    sendFilesToClient(paths);
 }

@@ -26,6 +26,7 @@
 #endif
 
 class QAction;
+class QLabel;
 class QMenu;
 class QLocalServer;
 
@@ -82,6 +83,9 @@ public:
 protected:
   void changeEvent(QEvent *e) override;
   bool eventFilter(QObject *obj, QEvent *event) override;
+  void dragEnterEvent(QDragEnterEvent *e) override;
+  void dragLeaveEvent(QDragLeaveEvent *e) override;
+  void dropEvent(QDropEvent *e) override;
 
 private:
   /**
@@ -152,6 +156,7 @@ private:
   void updateScreenPreview();
   void updatePreviewMenu();
   void sendFilesToClient(const QStringList &paths);
+  QString dropHint() const;
   void notify(const QString &message);
 
   bool canRunCore() const;
@@ -213,6 +218,7 @@ private:
   QAction *m_actionStopCore = nullptr;
   QAction *m_actionShowHelp = nullptr;
   QAction *m_actionShareScreen = nullptr;
+  QLabel *m_dropOverlay = nullptr;
 
   // Screen preview
   deskflow::gui::preview::PreviewViewer *m_previewViewer = nullptr;

@@ -579,6 +579,10 @@ Do you want to connect to the server?
         <translation type="unfinished">Su clave TLS actual es más pequeña que el tamaño mínimo permitido. Se generará una nueva clave de 2048 bits.</translation>
     </message>
     <message>
+        <source>Send Files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Send Files to Server</source>
         <translation type="unfinished"></translation>
     </message>
@@ -699,6 +703,18 @@ Do you want to connect to the server?
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Drop to copy into the Downloads folder of the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop to copy into the Downloads folder of %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop, then choose which computer receives the files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No computer is sharing its screen</source>
         <translation type="unfinished"></translation>
     </message>
@@ -800,11 +816,15 @@ Además, verifique que puede %1 el archivo de configuración del servidor: %2</t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Click to pick files, or drop files here, to copy them to the server&apos;s Downloads folder</source>
+        <source>Send &amp;Files…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Send &amp;Files…</source>
+        <source>Click to pick files, or drop files anywhere on this window, to copy them to a client&apos;s Downloads folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click to pick files, or drop files anywhere on this window, to copy them to the server&apos;s Downloads folder</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
