@@ -23,7 +23,9 @@ runs:
       run: |
         exe=$(find "$PWD/build/src/unittests/gui" -name "ScreenPreviewTests*" -type f | grep -v autogen | grep -vE "\.(obj|pdb|ilk|manifest)$" | head -1)
         echo "exe=$exe"
-        cd build/src/lib/gui && "$exe" -v1 2>&1; echo "exit=$?"
+        set +e
+        cd build/src/lib/gui && "$exe" -o "$RUNNER_TEMP/preview.txt,txt"; echo "exit=$?"
+        cat "$RUNNER_TEMP/preview.txt"
       shell: bash
       continue-on-error: true
 
