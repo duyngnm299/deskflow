@@ -43,6 +43,7 @@ public:
     inline static const auto XScrollScale = QStringLiteral("client/xScrollScale");
     inline static const auto LanguageSync = QStringLiteral("client/languageSync");
     inline static const auto RemoteHost = QStringLiteral("client/remoteHost");
+    inline static const auto ShareScreen = QStringLiteral("client/shareScreen");
     inline static const auto RecentRemoteHosts = QStringLiteral("client/recentRemoteHosts");
     inline static const auto XdpClipboardRetried = QStringLiteral("client/xdpClipboardRetried");
     inline static const auto XdpRestoreToken = QStringLiteral("client/xdpRestoreToken");
@@ -280,6 +281,7 @@ private:
     , Client::LanguageSync
     , Client::RemoteHost
     , Client::RecentRemoteHosts
+    , Client::ShareScreen
     , Client::YScrollScale
     , Client::XScrollScale
     , Core::CoreMode

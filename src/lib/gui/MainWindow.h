@@ -30,6 +30,11 @@ class QMenu;
 class QLocalServer;
 
 class DeskflowApplication;
+
+namespace deskflow::gui::preview {
+class PreviewSource;
+class PreviewViewer;
+} // namespace deskflow::gui::preview
 class LogDock;
 class StatusBar;
 
@@ -144,6 +149,8 @@ private:
   void updateTimeoutDelay(int newDelay);
   void setHelpFilePath();
   void showHelpViewer() const;
+  void updateScreenPreview();
+  void updatePreviewMenu();
 
   bool canRunCore() const;
 
@@ -190,6 +197,7 @@ private:
   QMenu *m_menuEdit = nullptr;
   QMenu *m_menuView = nullptr;
   QMenu *m_menuHelp = nullptr;
+  QMenu *m_menuPreview = nullptr;
 
   // Window Actions
   QAction *m_actionAbout = nullptr;
@@ -202,6 +210,11 @@ private:
   QAction *m_actionRestartCore = nullptr;
   QAction *m_actionStopCore = nullptr;
   QAction *m_actionShowHelp = nullptr;
+  QAction *m_actionShareScreen = nullptr;
+
+  // Screen preview
+  deskflow::gui::preview::PreviewViewer *m_previewViewer = nullptr;
+  deskflow::gui::preview::PreviewSource *m_previewSource = nullptr;
 
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;

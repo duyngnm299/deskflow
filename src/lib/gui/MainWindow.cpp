@@ -20,6 +20,7 @@
 #include "dialogs/ServerConfigDialog.h"
 #include "dialogs/SettingsDialog.h"
 
+#include "ScreenPreview.h"
 #include "common/PlatformInfo.h"
 #include "common/Settings.h"
 #include "common/UrlConstants.h"
@@ -71,6 +72,7 @@ MainWindow::MainWindow()
       m_menuEdit{new QMenu(this)},
       m_menuView{new QMenu(this)},
       m_menuHelp{new QMenu(this)},
+      m_menuPreview{new QMenu(this)},
       m_actionAbout{new QAction(this)},
       m_actionMinimize{new QAction(this)},
       m_actionQuit{new QAction(this)},
@@ -81,6 +83,9 @@ MainWindow::MainWindow()
       m_actionRestartCore{new QAction(this)},
       m_actionStopCore{new QAction(this)},
       m_actionShowHelp{new QAction(this)},
+      m_actionShareScreen{new QAction(this)},
+      m_previewViewer{new preview::PreviewViewer(this)},
+      m_previewSource{new preview::PreviewSource(this)},
       m_networkMonitor{new NetworkMonitor(this)}
 {
   ui->setupUi(this);
@@ -124,6 +129,10 @@ MainWindow::MainWindow()
   m_actionShowHelp->setIcon(QIcon::fromTheme(QStringLiteral("question")));
   m_actionShowHelp->setMenuRole(QAction::NoRole);
   m_actionShowHelp->setShortcut(QKeySequence::HelpContents);
+
+  m_actionShareScreen->setCheckable(true);
+  m_actionShareScreen->setChecked(Settings::value(Settings::Client::ShareScreen).toBool());
+  m_actionShareScreen->setMenuRole(QAction::NoRole);
 
   // Setup the Instance Checking
   // In case of a previous crash remove first
@@ -309,6 +318,16 @@ void MainWindow::connectSlots()
   connect(ui->lineEditName, &QLineEdit::editingFinished, this, &MainWindow::setHostName);
 
   connect(m_networkMonitor, &NetworkMonitor::ipAddressesChanged, this, &MainWindow::updateIpLabel);
+
+  connect(m_menuPreview, &QMenu::aboutToShow, this, &MainWindow::updatePreviewMenu);
+  connect(m_actionShareScreen, &QAction::toggled, this, [this](bool checked) {
+    Settings::setValue(Settings::Client::ShareScreen, checked);
+    updateScreenPreview();
+  });
+  connect(m_previewSource, &preview::PreviewSource::viewingChanged, this, [this](bool viewing) {
+    if (viewing)
+      m_trayIcon->showMessage(kAppName, tr("Your screen is being viewed by the server."));
+  });
 }
 
 void MainWindow::toggleLogVisible(bool visible)
@@ -557,6 +576,8 @@ void MainWindow::updateModeControls()
 
   if (isServer || isClient)
     updateModeControlLabels();
+
+  updateScreenPreview();
 }
 
 void MainWindow::updateModeControlLabels()
@@ -676,6 +697,9 @@ void MainWindow::createMenuBar()
   m_menuEdit->addAction(m_actionSettings);
 
   m_menuView->addAction(m_logDock->toggleViewAction());
+  m_menuView->addSeparator();
+  m_menuView->addMenu(m_menuPreview);
+  m_menuView->addAction(m_actionShareScreen);
 
   m_menuHelp->addAction(m_actionAbout);
   m_menuHelp->addAction(m_actionShowHelp);
@@ -693,7 +717,8 @@ void MainWindow::setupTrayIcon()
 {
   auto trayMenu = new QMenu(this);
   trayMenu->addActions(
-      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionMinimize, m_actionRestore, m_actionTrayQuit}
+      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionShareScreen, m_actionMinimize, m_actionRestore,
+       m_actionTrayQuit}
   );
   trayMenu->insertSeparator(m_actionMinimize);
   trayMenu->insertSeparator(m_actionTrayQuit);
@@ -961,6 +986,7 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
 {
   using enum ProcessState;
   updateStatus();
+  updateScreenPreview();
   if (state == Started) {
     qDebug() << "recording that core has started";
     Settings::setValue(Settings::Gui::AutoStartCore, true);
@@ -1002,6 +1028,7 @@ void MainWindow::coreConnectionStateChanged(ConnectionState state)
   qDebug() << "core connection state changed:" << static_cast<int>(state);
 
   updateStatus();
+  updateScreenPreview();
 
   // always assume connection is not secure when connection changes
   // to anything except connected. the only way the padlock shows is
@@ -1099,6 +1126,8 @@ void MainWindow::updateText()
   m_actionAbout->setText(tr("About %1...").arg(kAppName));
 
   m_actionShowHelp->setText(tr("View &Help"));
+  m_menuPreview->setTitle(tr("View &Screen"));
+  m_actionShareScreen->setText(tr("S&hare Screen with Server"));
 
   //: start / restart core shortcut
   m_actionStartCore->setShortcut(QKeySequence(tr("Ctrl+S")));
@@ -1238,6 +1267,7 @@ bool MainWindow::generateCertificate()
 
 void MainWindow::serverClientsChanged(const QStringList &clients)
 {
+  m_previewViewer->setConnectedClients(clients);
   if (m_coreProcess.mode() != CoreMode::Server || !m_coreProcess.isStarted())
     return;
   m_statusBar->setServerClients(clients);
@@ -1361,4 +1391,37 @@ bool MainWindow::canRunCore() const
   const bool isServer = mode == Settings::CoreMode::Server;
   const bool isClient = mode == Settings::CoreMode::Client;
   return ((isServer || isClient) && (isClient && !ui->cbHostname->currentText().isEmpty()) || isServer);
+}
+
+void MainWindow::updateScreenPreview()
+{
+  const bool isServer = m_coreProcess.mode() == CoreMode::Server;
+  m_menuPreview->menuAction()->setVisible(isServer);
+  m_actionShareScreen->setVisible(m_coreProcess.mode() == CoreMode::Client);
+
+  if (isServer && m_coreProcess.isStarted())
+    m_previewViewer->start();
+  else
+    m_previewViewer->stop();
+
+  const bool share = m_coreProcess.mode() == CoreMode::Client &&
+                     m_coreProcess.connectionState() == ConnectionState::Connected && m_actionShareScreen->isChecked();
+  if (share) {
+    m_previewSource->start(
+        Settings::value(Settings::Client::RemoteHost).toString(),
+        Settings::value(Settings::Core::ComputerName).toString()
+    );
+  } else {
+    m_previewSource->stop();
+  }
+}
+
+void MainWindow::updatePreviewMenu()
+{
+  m_menuPreview->clear();
+  const auto clients = m_previewViewer->sharingClients();
+  for (const auto &name : clients)
+    m_menuPreview->addAction(name, this, [this, name] { m_previewViewer->view(name); });
+  if (clients.isEmpty())
+    m_menuPreview->addAction(tr("No computer is sharing its screen"))->setEnabled(false);
 }
