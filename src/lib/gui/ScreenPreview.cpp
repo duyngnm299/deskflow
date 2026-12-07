@@ -158,6 +158,12 @@ void PreviewViewer::start()
       return;
     auto server = new QSslServer(this);
     server->setSslConfiguration(config);
+    connect(server, &QSslServer::errorOccurred, this, [](QSslSocket *socket, QAbstractSocket::SocketError) {
+      qWarning() << "screen preview: tls error from" << socket->peerAddress() << socket->errorString();
+    });
+    connect(server, &QSslServer::handshakeInterruptedOnError, this, [](QSslSocket *, const QSslError &error) {
+      qWarning() << "screen preview: tls handshake failed:" << error.errorString();
+    });
     m_server = server;
   } else {
     m_server = new QTcpServer(this);
@@ -273,6 +279,7 @@ void PreviewViewer::read(QTcpSocket *socket)
       }
       if (auto old = m_sources.value(name))
         old->abort();
+      qInfo().noquote() << "screen preview:" << name << "is sharing its screen";
       socket->setProperty("name", name);
       m_sources.insert(name, socket);
       Q_EMIT sharingClientsChanged();
@@ -314,6 +321,8 @@ void PreviewSource::start(const QString &host, const QString &name)
 {
   if (m_socket || host.isEmpty())
     return;
+  if (m_host.isEmpty()) // fresh start, not a retry
+    qInfo().noquote() << "screen preview: sharing screen with" << QStringLiteral("%1:%2").arg(host).arg(port());
   m_host = host;
   m_name = name;
   m_buffer.clear();
@@ -324,7 +333,11 @@ void PreviewSource::start(const QString &host, const QString &name)
   const auto drop = [this, socket] {
     if (socket != m_socket)
       return;
-    qDebug() << "screen preview: connection closed:" << socket->errorString();
+    // log once per distinct error so the 3s retry does not flood the log
+    if (const auto error = socket->errorString(); error != m_lastError) {
+      m_lastError = error;
+      qWarning().noquote() << "screen preview: connection to" << m_host << "failed:" << error;
+    }
     m_timer.stop();
     setViewing(false);
     m_socket->deleteLater();
@@ -350,11 +363,15 @@ void PreviewSource::start(const QString &host, const QString &name)
         socket->abort();
         return;
       }
+      m_lastError.clear();
       connected();
     });
     socket->connectToHostEncrypted(host, port());
   } else {
-    connect(socket, &QSslSocket::connected, this, &PreviewSource::connected);
+    connect(socket, &QSslSocket::connected, this, [this] {
+      m_lastError.clear();
+      connected();
+    });
     socket->connectToHost(host, port());
   }
 }
@@ -375,6 +392,7 @@ void PreviewSource::stop()
 
 void PreviewSource::connected()
 {
+  qInfo().noquote() << "screen preview: connected to" << m_host;
   m_socket->write(encode(Msg::Hello, m_name.toUtf8()));
 }
 

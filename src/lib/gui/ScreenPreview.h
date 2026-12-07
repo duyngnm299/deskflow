@@ -124,6 +124,7 @@ private:
   QTimer m_retry;
   QString m_host;
   QString m_name;
+  QString m_lastError;
   QByteArray m_buffer;
   QImage m_lastFrame;
   bool m_viewing = false;
