@@ -13,13 +13,20 @@
 #include <QBuffer>
 #include <QCloseEvent>
 #include <QCursor>
+#include <QDir>
+#include <QDragEnterEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QMimeData>
 #include <QPainter>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QScreen>
 #include <QSslKey>
 #include <QSslServer>
 #include <QSslSocket>
+#include <QStandardPaths>
 #include <QtEndian>
 
 #include <algorithm>
@@ -80,6 +87,30 @@ quint16 port()
   return static_cast<quint16>(Settings::value(Settings::Core::Port).toInt() + 1);
 }
 
+static bool isTrusted(const QSslCertificate &cert, const QString &db)
+{
+  if (cert.isNull())
+    return false;
+  FingerprintDatabase fingerprints;
+  fingerprints.read(db);
+  return fingerprints.isTrusted({QCryptographicHash::Sha256, cert.digest(QCryptographicHash::Sha256)});
+}
+
+static QString downloadDir()
+{
+  return QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+}
+
+QStringList localFiles(const QMimeData *mime)
+{
+  QStringList paths;
+  for (const auto &url : mime->urls()) {
+    if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile())
+      paths.append(url.toLocalFile());
+  }
+  return paths;
+}
+
 static bool loadLocalCert(QSslConfiguration &config)
 {
   const auto path = Settings::value(Settings::Security::Certificate).toString();
@@ -96,16 +127,203 @@ static bool loadLocalCert(QSslConfiguration &config)
   return true;
 }
 
+QString safeFileName(const QString &name)
+{
+  // keep only the last path component of either separator style, then strip what Windows/macOS refuse
+  auto base = name.section(QRegularExpression(QStringLiteral(R"([/\\])")), -1);
+  base.replace(QRegularExpression(QStringLiteral(R"([<>:"|?*\x00-\x1f])")), QStringLiteral("_"));
+  while (base.endsWith(u'.') || base.endsWith(u' '))
+    base.chop(1);
+  base = base.trimmed();
+  if (base.isEmpty())
+    return QStringLiteral("file");
+  static const QRegularExpression reserved(
+      QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$"), QRegularExpression::CaseInsensitiveOption
+  );
+  if (reserved.match(base).hasMatch())
+    base.prepend(u'_');
+  return base;
+}
+
+QString uniquePath(const QString &dir, const QString &name)
+{
+  const QDir folder(dir);
+  if (!folder.exists(name))
+    return folder.filePath(name);
+  const QFileInfo info(name);
+  const auto suffix = info.completeSuffix().isEmpty() ? QString() : u'.' + info.completeSuffix();
+  for (int i = 1;; ++i) {
+    const auto candidate = QStringLiteral("%1 (%2)%3").arg(info.baseName()).arg(i).arg(suffix);
+    if (!folder.exists(candidate))
+      return folder.filePath(candidate);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 
-PreviewWindow::PreviewWindow(const QString &name)
+namespace {
+constexpr qint64 kChunkSize = 256 * 1024;
+constexpr qint64 kMaxBuffered = 1024 * 1024;
+} // namespace
+
+FileChannel::FileChannel(QTcpSocket *socket, bool canReceive, const QString &downloadDir, QObject *parent)
+    : QObject(parent),
+      m_socket(socket),
+      m_canReceive(canReceive),
+      m_downloadDir(downloadDir)
+{
+  connect(socket, &QTcpSocket::bytesWritten, this, &FileChannel::pump);
+}
+
+// a partial download is a QSaveFile that is never committed, so it is discarded here
+FileChannel::~FileChannel() = default;
+
+void FileChannel::send(const QStringList &paths)
+{
+  m_queue.append(paths);
+  pump();
+}
+
+void FileChannel::pump()
+{
+  while (m_socket->bytesToWrite() < kMaxBuffered) {
+    if (!m_sending) {
+      if (m_queue.isEmpty())
+        return;
+      auto file = std::make_unique<QFile>(m_queue.takeFirst());
+      if (!file->open(QIODevice::ReadOnly)) {
+        Q_EMIT failed(tr("Cannot read %1: %2").arg(file->fileName(), file->errorString()));
+        continue;
+      }
+      QByteArray header(8, Qt::Uninitialized);
+      qToBigEndian(static_cast<quint64>(file->size()), header.data());
+      const auto name = QFileInfo(file->fileName()).fileName();
+      m_socket->write(encode(Msg::FileBegin, header + name.toUtf8()));
+      m_awaitingAck.append(name);
+      m_sending = std::move(file);
+    }
+    const auto chunk = m_sending->read(kChunkSize);
+    if (!chunk.isEmpty()) {
+      m_socket->write(encode(Msg::FileData, chunk));
+      continue;
+    }
+    m_socket->write(encode(Msg::FileEnd));
+    m_sending.reset();
+  }
+}
+
+void FileChannel::reject(const QString &reason)
+{
+  m_receiving.reset();
+  m_skipping = true;
+  m_socket->write(encode(Msg::FileReject, reason.toUtf8()));
+}
+
+bool FileChannel::handle(Msg type, const QByteArray &payload)
+{
+  switch (type) {
+  case Msg::FileBegin: {
+    m_receiving.reset();
+    m_skipping = false;
+    m_got = 0;
+    if (payload.size() < 8) {
+      reject(tr("invalid file header"));
+      return true;
+    }
+    m_expected = qFromBigEndian<quint64>(payload.constData());
+    if (!m_canReceive) {
+      reject(tr("receiving files needs TLS and a trusted fingerprint on both computers"));
+      return true;
+    }
+    if (m_downloadDir.isEmpty() || !QDir().mkpath(m_downloadDir)) {
+      reject(tr("no Downloads folder"));
+      return true;
+    }
+    auto file = std::make_unique<QSaveFile>(uniquePath(m_downloadDir, safeFileName(QString::fromUtf8(payload.mid(8)))));
+    if (!file->open(QIODevice::WriteOnly)) {
+      reject(file->errorString());
+      return true;
+    }
+    m_receiving = std::move(file);
+    return true;
+  }
+  case Msg::FileData:
+    if (!m_receiving)
+      return true; // rejected file, skip until FileEnd
+    m_got += static_cast<quint64>(payload.size());
+    if (m_got > m_expected || m_receiving->write(payload) != payload.size())
+      reject(m_got > m_expected ? tr("more data than announced") : m_receiving->errorString());
+    return true;
+  case Msg::FileEnd:
+    if (m_receiving) {
+      const auto path = m_receiving->fileName();
+      if (m_got != m_expected) {
+        reject(tr("transfer incomplete"));
+      } else if (!m_receiving->commit()) {
+        reject(m_receiving->errorString());
+      } else {
+        m_receiving.reset();
+        m_socket->write(encode(Msg::FileAck, QFileInfo(path).fileName().toUtf8()));
+        Q_EMIT received(path);
+      }
+    }
+    m_skipping = false;
+    return true;
+  case Msg::FileAck:
+    if (!m_awaitingAck.isEmpty())
+      m_awaitingAck.removeFirst();
+    Q_EMIT sent(QString::fromUtf8(payload));
+    return true;
+  case Msg::FileReject:
+    Q_EMIT failed(tr("%1 was not saved: %2")
+                      .arg(m_awaitingAck.isEmpty() ? tr("file") : m_awaitingAck.takeFirst(), QString::fromUtf8(payload))
+    );
+    return true;
+  default:
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+PreviewWindow::PreviewWindow(const QString &name) : m_name(name)
 {
   setAttribute(Qt::WA_DeleteOnClose);
   //: %1 is the computer name, the window only shows the screen and never sends input
   setWindowTitle(tr("%1 — View only").arg(name));
   setAccessibleName(windowTitle());
-  setMinimumSize(320, 180);
-  resize(960, 540);
+  // small always-on-top picture-in-picture, placed bottom right when shown
+  setWindowFlag(Qt::WindowStaysOnTopHint);
+  setMinimumSize(240, 135);
+  resize(480, 270);
+  setAcceptDrops(true);
+}
+
+void PreviewWindow::dragEnterEvent(QDragEnterEvent *e)
+{
+  if (localFiles(e->mimeData()).isEmpty())
+    return;
+  e->setDropAction(Qt::CopyAction);
+  e->accept();
+  m_dropping = true;
+  update();
+}
+
+void PreviewWindow::dragLeaveEvent(QDragLeaveEvent *)
+{
+  m_dropping = false;
+  update();
+}
+
+void PreviewWindow::dropEvent(QDropEvent *e)
+{
+  m_dropping = false;
+  update();
+  if (const auto paths = localFiles(e->mimeData()); !paths.isEmpty()) {
+    e->setDropAction(Qt::CopyAction);
+    e->accept();
+    Q_EMIT filesDropped(paths);
+  }
 }
 
 void PreviewWindow::setFrame(const QImage &frame)
@@ -129,13 +347,21 @@ void PreviewWindow::paintEvent(QPaintEvent *)
   painter.fillRect(rect(), Qt::black);
   if (m_frame.isNull()) {
     painter.setPen(Qt::white);
-    painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, m_status);
+    const auto text = m_dropping ? tr("Drop to copy into the Downloads folder of %1").arg(m_name) : m_status;
+    painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, text);
     return;
   }
   painter.setRenderHint(QPainter::SmoothPixmapTransform);
   QRect target({}, m_frame.size().scaled(size(), Qt::KeepAspectRatio));
   target.moveCenter(rect().center());
   painter.drawImage(target, m_frame);
+  if (m_dropping) {
+    painter.fillRect(rect(), QColor(0, 0, 0, 160));
+    painter.setPen(Qt::white);
+    painter.drawText(
+        rect(), Qt::AlignCenter | Qt::TextWordWrap, tr("Drop to copy into the Downloads folder of %1").arg(m_name)
+    );
+  }
 }
 
 void PreviewWindow::closeEvent(QCloseEvent *e)
@@ -160,6 +386,8 @@ void PreviewViewer::start()
     QSslConfiguration config = QSslConfiguration::defaultConfiguration();
     if (!loadLocalCert(config))
       return;
+    // ask for the client cert (not required) so a trusted client may send files
+    config.setPeerVerifyMode(QSslSocket::QueryPeer);
     auto server = new QSslServer(this);
     server->setSslConfiguration(config);
     connect(server, &QSslServer::errorOccurred, this, [](QSslSocket *socket, QAbstractSocket::SocketError) {
@@ -227,6 +455,9 @@ void PreviewViewer::view(const QString &name)
 
   auto window = new PreviewWindow(name);
   m_windows.insert(name, window);
+  connect(window, &PreviewWindow::filesDropped, this, [this, name](const QStringList &paths) {
+    sendFiles(name, paths);
+  });
   connect(window, &PreviewWindow::closed, this, [this, name] {
     m_windows.remove(name);
     if (auto socket = m_sources.value(name))
@@ -240,6 +471,22 @@ void PreviewViewer::view(const QString &name)
     window->setStatus(tr("%1 is not sharing its screen.").arg(name));
   }
   window->show();
+
+  // frame size is only known once shown; move() positions the frame of a top-level window
+  if (const auto screen = QGuiApplication::primaryScreen()) {
+    const int margin = 16;
+    const auto area = screen->availableGeometry();
+    const auto frame = window->frameGeometry().size();
+    window->move(area.right() - frame.width() - margin, area.bottom() - frame.height() - margin);
+  }
+}
+
+void PreviewViewer::sendFiles(const QString &name, const QStringList &paths)
+{
+  if (auto files = m_files.value(name))
+    files->send(paths);
+  else
+    Q_EMIT fileFailed(name, tr("%1 is not connected").arg(name));
 }
 
 void PreviewViewer::accept(QTcpSocket *socket)
@@ -286,11 +533,26 @@ void PreviewViewer::read(QTcpSocket *socket)
       qInfo().noquote() << "screen preview:" << name << "is sharing its screen";
       socket->setProperty("name", name);
       m_sources.insert(name, socket);
+
+      // files are only accepted from a client whose certificate is in the trusted clients database
+      const auto ssl = qobject_cast<QSslSocket *>(socket);
+      const bool trusted = ssl && isTrusted(ssl->peerCertificate(), Settings::tlsTrustedClientsDb());
+      auto files = new FileChannel(socket, trusted, downloadDir(), socket);
+      connect(files, &FileChannel::received, this, [this, name](const QString &path) {
+        Q_EMIT fileReceived(name, path);
+      });
+      connect(files, &FileChannel::sent, this, [this, name](const QString &file) { Q_EMIT fileSent(name, file); });
+      connect(files, &FileChannel::failed, this, [this, name](const QString &message) {
+        Q_EMIT fileFailed(name, message);
+      });
+      m_files.insert(name, files);
       Q_EMIT sharingClientsChanged();
       if (auto window = m_windows.value(name)) {
         window->setStatus(tr("Waiting for the screen of %1…").arg(name));
         socket->write(encode(Msg::Start));
       }
+    } else if (auto files = m_files.value(name); files && files->handle(type, payload)) {
+      continue;
     } else if (type == Msg::Frame && !name.isEmpty()) {
       // shortcut: jpeg decode runs on the ui thread (~few ms at 720p), move to a worker if it shows up in profiles
       if (auto window = m_windows.value(name); window && !payload.isEmpty())
@@ -301,6 +563,8 @@ void PreviewViewer::read(QTcpSocket *socket)
 
 void PreviewViewer::dropSource(const QString &name, const QString &status)
 {
+  // the channel is a child of the socket; deleting it now discards any partial download
+  delete m_files.take(name).data();
   if (auto socket = m_sources.take(name)) {
     socket->setProperty("name", {});
     socket->abort();
@@ -344,6 +608,7 @@ void PreviewSource::start(const QString &host, const QString &name)
     }
     m_timer.stop();
     setViewing(false);
+    setReady(false);
     m_socket->deleteLater();
     m_socket = nullptr;
     m_retry.start();
@@ -368,13 +633,13 @@ void PreviewSource::start(const QString &host, const QString &name)
         return;
       }
       m_lastError.clear();
-      connected();
+      connected(true);
     });
     socket->connectToHostEncrypted(host, port());
   } else {
     connect(socket, &QSslSocket::connected, this, [this] {
       m_lastError.clear();
-      connected();
+      connected(false);
     });
     socket->connectToHost(host, port());
   }
@@ -386,6 +651,7 @@ void PreviewSource::stop()
   m_retry.stop();
   m_timer.stop();
   setViewing(false);
+  setReady(false);
   if (m_socket) {
     m_socket->disconnect(this);
     m_socket->abort();
@@ -394,10 +660,36 @@ void PreviewSource::stop()
   }
 }
 
-void PreviewSource::connected()
+void PreviewSource::connected(bool trusted)
 {
   qInfo().noquote() << "screen preview: connected to" << m_host;
   m_socket->write(encode(Msg::Hello, m_name.toUtf8()));
+
+  // only a fingerprint-verified server may write into our Downloads folder
+  auto files = new FileChannel(m_socket, trusted, downloadDir(), m_socket);
+  connect(files, &FileChannel::received, this, &PreviewSource::fileReceived);
+  connect(files, &FileChannel::sent, this, &PreviewSource::fileSent);
+  connect(files, &FileChannel::failed, this, &PreviewSource::fileFailed);
+  m_files = files;
+  setReady(true);
+}
+
+void PreviewSource::sendFiles(const QStringList &paths)
+{
+  if (m_files)
+    m_files->send(paths);
+  else
+    Q_EMIT fileFailed(tr("not connected to the server"));
+}
+
+void PreviewSource::setReady(bool ready)
+{
+  if (!ready)
+    delete m_files.data(); // discards any partial download
+  if (m_ready == ready)
+    return;
+  m_ready = ready;
+  Q_EMIT readyChanged(ready);
 }
 
 void PreviewSource::read()
@@ -409,6 +701,8 @@ void PreviewSource::read()
     return;
   }
   for (const auto &message : std::as_const(messages)) {
+    if (m_files && m_files->handle(message.first, message.second))
+      continue;
     if (message.first == Msg::Start) {
       m_lastFrame = {};
       setViewing(true);

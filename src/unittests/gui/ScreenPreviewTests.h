@@ -17,4 +17,6 @@ private Q_SLOTS:
   void loopbackStartStop();
   void rejectsUnknownComputer();
   void tlsRequiresTrustedServer();
+  void safeFileNames();
+  void fileTransfer();
 };

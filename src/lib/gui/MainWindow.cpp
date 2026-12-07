@@ -37,12 +37,14 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QNetworkAccessManager>
 #include <QNetworkInterface>
 #include <QPushButton>
@@ -212,6 +214,13 @@ void MainWindow::setupControls()
 
   ui->btnConfigureServer->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
   ui->btnConfigureClient->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
+  ui->btnViewScreen->setIcon(QIcon::fromTheme(QStringLiteral("video-display")));
+  ui->btnSendFiles->setIcon(QIcon::fromTheme(QStringLiteral("document-send")));
+  // both buttons are drop targets for files
+  for (auto button : {ui->btnViewScreen, ui->btnSendFiles}) {
+    button->setAcceptDrops(true);
+    button->installEventFilter(this);
+  }
 
   if (Settings::value(Settings::Core::LastVersion).toString() != kVersion) {
     Settings::setValue(Settings::Core::LastVersion, kVersion);
@@ -320,9 +329,48 @@ void MainWindow::connectSlots()
   connect(m_networkMonitor, &NetworkMonitor::ipAddressesChanged, this, &MainWindow::updateIpLabel);
 
   connect(m_menuPreview, &QMenu::aboutToShow, this, &MainWindow::updatePreviewMenu);
+  connect(m_previewViewer, &preview::PreviewViewer::sharingClientsChanged, this, [this] {
+    const bool sharing = !m_previewViewer->sharingClients().isEmpty();
+    ui->btnViewScreen->setEnabled(sharing);
+    ui->btnViewScreen->setToolTip(sharing ? QString() : tr("No computer is sharing its screen"));
+  });
+  connect(ui->btnViewScreen, &QPushButton::clicked, this, [this] {
+    // one computer: open it straight away, several: let the user pick
+    if (const auto clients = m_previewViewer->sharingClients(); clients.size() == 1) {
+      m_previewViewer->view(clients.first());
+    } else {
+      m_menuPreview->exec(ui->btnViewScreen->mapToGlobal(QPoint(0, ui->btnViewScreen->height())));
+    }
+  });
   connect(m_actionShareScreen, &QAction::toggled, this, [this](bool checked) {
     Settings::setValue(Settings::Client::ShareScreen, checked);
     updateScreenPreview();
+  });
+  connect(m_previewSource, &preview::PreviewSource::readyChanged, ui->btnSendFiles, &QPushButton::setEnabled);
+  connect(ui->btnSendFiles, &QPushButton::clicked, this, [this] {
+    if (const auto paths = QFileDialog::getOpenFileNames(this, tr("Send Files to Server")); !paths.isEmpty())
+      m_previewSource->sendFiles(paths);
+  });
+  connect(m_previewSource, &preview::PreviewSource::fileReceived, this, [this](const QString &path) {
+    notify(tr("Received %1 from the server").arg(QFileInfo(path).fileName()));
+  });
+  connect(m_previewSource, &preview::PreviewSource::fileSent, this, [this](const QString &name) {
+    notify(tr("Sent %1 to the server").arg(name));
+  });
+  connect(m_previewSource, &preview::PreviewSource::fileFailed, this, [this](const QString &message) {
+    notify(tr("File transfer failed: %1").arg(message));
+  });
+  connect(
+      m_previewViewer, &preview::PreviewViewer::fileReceived, this,
+      [this](const QString &from, const QString &path) {
+        notify(tr("Received %1 from %2").arg(QFileInfo(path).fileName(), from));
+      }
+  );
+  connect(m_previewViewer, &preview::PreviewViewer::fileSent, this, [this](const QString &to, const QString &name) {
+    notify(tr("Sent %1 to %2").arg(name, to));
+  });
+  connect(m_previewViewer, &preview::PreviewViewer::fileFailed, this, [this](const QString &peer, const QString &msg) {
+    notify(tr("File transfer with %1 failed: %2").arg(peer, msg));
   });
   connect(m_previewSource, &preview::PreviewSource::viewingChanged, this, [this](bool viewing) {
     if (viewing)
@@ -1094,6 +1142,23 @@ void MainWindow::changeEvent(QEvent *e)
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
+  if ((obj == ui->btnViewScreen || obj == ui->btnSendFiles) &&
+      (event->type() == QEvent::DragEnter || event->type() == QEvent::Drop)) {
+    auto drop = static_cast<QDropEvent *>(event);
+    const auto paths = preview::localFiles(drop->mimeData());
+    if (paths.isEmpty() || !static_cast<QWidget *>(obj)->isEnabled())
+      return false;
+    drop->setDropAction(Qt::CopyAction);
+    drop->accept();
+    if (event->type() == QEvent::Drop) {
+      if (obj == ui->btnSendFiles)
+        m_previewSource->sendFiles(paths);
+      else
+        sendFilesToClient(paths);
+    }
+    return true;
+  }
+
   if (obj != ui->lineEditName || event->type() != QEvent::KeyPress)
     return false;
   if (const auto keyEvent = static_cast<QKeyEvent *>(event); keyEvent->key() != Qt::Key_Escape)
@@ -1424,4 +1489,23 @@ void MainWindow::updatePreviewMenu()
     m_menuPreview->addAction(name, this, [this, name] { m_previewViewer->view(name); });
   if (clients.isEmpty())
     m_menuPreview->addAction(tr("No computer is sharing its screen"))->setEnabled(false);
+}
+
+void MainWindow::sendFilesToClient(const QStringList &paths)
+{
+  const auto clients = m_previewViewer->sharingClients();
+  if (clients.size() == 1) {
+    m_previewViewer->sendFiles(clients.first(), paths);
+    return;
+  }
+  QMenu menu(this);
+  for (const auto &name : clients)
+    menu.addAction(tr("Send to %1").arg(name), this, [this, name, paths] { m_previewViewer->sendFiles(name, paths); });
+  menu.exec(QCursor::pos());
+}
+
+void MainWindow::notify(const QString &message)
+{
+  qInfo().noquote() << "file transfer:" << message;
+  m_trayIcon->showMessage(kAppName, message);
 }

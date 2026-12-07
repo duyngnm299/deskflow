@@ -579,6 +579,34 @@ Do you want to connect to the server?
         <translation type="unfinished">Su clave TLS actual es más pequeña que el tamaño mínimo permitido. Se generará una nueva clave de 2048 bits.</translation>
     </message>
     <message>
+        <source>Send Files to Server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Received %1 from the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sent %1 to the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File transfer failed: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Received %1 from %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sent %1 to %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File transfer with %1 failed: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Your screen is being viewed by the server.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -665,6 +693,10 @@ Do you want to connect to the server?
     <message>
         <source>one of the following IPs:&lt;br/&gt;%1</source>
         <translation type="unfinished">una de las siguientes IP:&lt;br/&gt;%1</translation>
+    </message>
+    <message>
+        <source>Send to %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No computer is sharing its screen</source>
@@ -761,6 +793,18 @@ Además, verifique que puede %1 el archivo de configuración del servidor: %2</t
     </message>
     <message>
         <source>&lt;p&gt;Keyboard layout support requires matching layouts on all computers. The following layouts from the other computer are not installed on this computer:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Please install them to enable support for these layouts.&lt;/p&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;View Screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click to pick files, or drop files here, to copy them to the server&apos;s Downloads folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Send &amp;Files…</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1413,6 +1457,48 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
     </message>
 </context>
 <context>
+    <name>deskflow::gui::preview::FileChannel</name>
+    <message>
+        <source>Cannot read %1: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>invalid file header</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>receiving files needs TLS and a trusted fingerprint on both computers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>no Downloads folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>more data than announced</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>transfer incomplete</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 was not saved: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>file</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::preview::PreviewSource</name>
+    <message>
+        <source>not connected to the server</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>deskflow::gui::preview::PreviewViewer</name>
     <message>
         <source>Disconnected</source>
@@ -1431,6 +1517,10 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1 is not connected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>%1 stopped sharing its screen.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1440,6 +1530,10 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
     <message>
         <source>%1 — View only</source>
         <extracomment>%1 is the computer name, the window only shows the screen and never sends input</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop to copy into the Downloads folder of %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

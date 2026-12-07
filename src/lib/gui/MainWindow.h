@@ -151,6 +151,8 @@ private:
   void showHelpViewer() const;
   void updateScreenPreview();
   void updatePreviewMenu();
+  void sendFilesToClient(const QStringList &paths);
+  void notify(const QString &message);
 
   bool canRunCore() const;
 

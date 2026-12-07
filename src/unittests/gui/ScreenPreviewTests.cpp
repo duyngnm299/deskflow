@@ -15,6 +15,9 @@
 #include <QApplication>
 #include <QDir>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QtEndian>
 
 using namespace deskflow::gui::preview;
@@ -154,6 +157,77 @@ void ScreenPreviewTests::tlsRequiresTrustedServer()
   source.stop();
   viewer.stop();
   Settings::setValue(Settings::Security::TlsEnabled, false);
+}
+
+void ScreenPreviewTests::safeFileNames()
+{
+  QCOMPARE(safeFileName(QStringLiteral("../../etc/passwd")), QStringLiteral("passwd"));
+  QCOMPARE(safeFileName(QStringLiteral("C:\\Windows\\evil.exe")), QStringLiteral("evil.exe"));
+  QCOMPARE(safeFileName(QStringLiteral("a:b?.txt")), QStringLiteral("a_b_.txt"));
+  QCOMPARE(safeFileName(QStringLiteral("CON.txt")), QStringLiteral("_CON.txt"));
+  QCOMPARE(safeFileName(QStringLiteral("..")), QStringLiteral("file"));
+  QCOMPARE(safeFileName(QStringLiteral("báo cáo.pdf")), QStringLiteral("báo cáo.pdf"));
+
+  QTemporaryDir dir;
+  QCOMPARE(QFileInfo(uniquePath(dir.path(), QStringLiteral("r.tar.gz"))).fileName(), QStringLiteral("r.tar.gz"));
+  QFile existing(dir.filePath(QStringLiteral("r.tar.gz")));
+  QVERIFY(existing.open(QIODevice::WriteOnly));
+  existing.close();
+  QCOMPARE(QFileInfo(uniquePath(dir.path(), QStringLiteral("r.tar.gz"))).fileName(), QStringLiteral("r (1).tar.gz"));
+}
+
+void ScreenPreviewTests::fileTransfer()
+{
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost));
+  QTcpSocket client;
+  client.connectToHost(QHostAddress::LocalHost, server.serverPort());
+  QVERIFY(server.waitForNewConnection(3000));
+  auto peer = server.nextPendingConnection();
+  QVERIFY(client.waitForConnected(3000));
+
+  QTemporaryDir downloads;
+  QTemporaryDir source;
+  FileChannel sender(&client, false, source.path());
+  FileChannel receiver(peer, true, downloads.path());
+  const auto wire = [](QTcpSocket *socket, FileChannel *channel) {
+    QObject::connect(socket, &QTcpSocket::readyRead, channel, [socket, channel] {
+      auto buffer = socket->property("buffer").toByteArray() + socket->readAll();
+      QList<QPair<Msg, QByteArray>> messages;
+      QVERIFY(decode(buffer, messages));
+      socket->setProperty("buffer", buffer);
+      for (const auto &[type, payload] : std::as_const(messages))
+        channel->handle(type, payload);
+    });
+  };
+  wire(&client, &sender);
+  wire(peer, &receiver);
+
+  // 1 MiB + change, so it spans several chunks; sent twice to check the duplicate name
+  QByteArray data(1024 * 1024 + 123, Qt::Uninitialized);
+  for (int i = 0; i < data.size(); ++i)
+    data[i] = char(i * 7);
+  const auto path = source.filePath(QStringLiteral("report.pdf"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly) && file.write(data) == data.size());
+  file.close();
+
+  QSignalSpy sent(&sender, &FileChannel::sent);
+  QSignalSpy received(&receiver, &FileChannel::received);
+  sender.send({path, path});
+  QTRY_COMPARE_WITH_TIMEOUT(sent.count(), 2, 5000);
+  QCOMPARE(received.count(), 2);
+  QFile first(downloads.filePath(QStringLiteral("report.pdf")));
+  QFile second(downloads.filePath(QStringLiteral("report (1).pdf")));
+  QVERIFY(first.open(QIODevice::ReadOnly) && second.open(QIODevice::ReadOnly));
+  QCOMPARE(first.readAll(), data);
+  QCOMPARE(second.readAll(), data);
+
+  // the other way the receiver is not trusted to write files: rejected, nothing written
+  QSignalSpy failed(&receiver, &FileChannel::failed);
+  receiver.send({path});
+  QVERIFY(failed.wait(5000));
+  QCOMPARE(QDir(source.path()).entryList(QDir::Files), QStringList{QStringLiteral("report.pdf")});
 }
 
 QTEST_MAIN(ScreenPreviewTests)
